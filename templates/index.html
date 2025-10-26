@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered Threat Detection System</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; background-color: #f8f9fa; }
+        .container { max-width: 950px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 6px 12px rgba(0,0,0,0.15); }
+        h1 { color: #007bff; text-align: center; margin-bottom: 25px; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+        p.abstract-line { text-align: center; font-size: 1.1em; color: #495057; margin-bottom: 30px; }
+        label { display: block; margin-top: 15px; font-weight: bold; color: #495057; }
+        input[type="file"] { width: 100%; padding: 10px; margin-top: 5px; border: 1px solid #ced4da; border-radius: 6px; box-sizing: border-box; background-color: #fcfcfc; }
+        button { background-color: #28a745; color: white; padding: 12px 20px; border: none; border-radius: 6px; cursor: pointer; margin-top: 25px; width: 100%; font-size: 16px; font-weight: bold; transition: background-color 0.3s; }
+        button:hover { background-color: #218838; }
+        #output { margin-top: 25px; padding: 20px; border: 2px solid #ddd; border-radius: 8px; background-color: #e9ecef; }
+        
+        /* --- MAIN ASSESSMENT DISPLAY --- */
+        .assessment-main { font-size: 2.8em; font-weight: 800; text-align: center; padding: 25px; margin-bottom: 15px; border-radius: 10px; }
+        .attack { color: white; background-color: #dc3545; }
+        .benign { color: white; background-color: #007bff; }
+
+        /* --- Secondary Metrics --- */
+        .metrics-secondary { display: flex; justify-content: space-around; margin-top: 15px; font-size: 1.0em; color: #5a6268; }
+        .metric-item { text-align: center; padding: 5px; border-right: 1px solid #ccc; flex-grow: 1; }
+        .metric-item:last-child { border-right: none; }
+        .metric-item strong { display: block; font-size: 1.3em; color: #333; margin-top: 5px; }
+        
+        #sourceDetected { font-style: italic; margin-top: 10px; color: #5a6268; text-align: center; }
+        .tpi-label { color: #856404; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AI-Powered Network Threat Detection System</h1>
+        <p class="abstract-line">
+            System Demo: Combining Honeypot Logs and Network Flow features via a LightGBM Meta-Fusion Classifier for enhanced threat prioritization.
+        </p>
+        
+        <label for="inputFile">Upload Feature Vector File (.json):</label>
+        <input type="file" id="inputFile" accept=".json">
+        
+        <div id="sourceDetected">Detected Source: Please upload file.</div>
+
+        <button onclick="predict()">Get Fusion Assessment</button>
+
+        <div id="output">
+            <p style="text-align:center;">Upload a file and click the button above.</p>
+        </div>
+    </div>
+
+    <script>
+        const COWRIE_UNIQUE_FEATURE = 'cow_event_count';
+        const CICIDS_UNIQUE_FEATURE = 'Flow Duration';
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const inputFile = document.getElementById('inputFile');
+            const sourceDetected = document.getElementById('sourceDetected');
+            
+            inputFile.addEventListener('change', () => {
+                const file = inputFile.files[0];
+                if (!file) {
+                    sourceDetected.textContent = "Detected Source: Please upload file.";
+                    return;
+                }
+                
+                // Use FileReader to peek at the content (first few lines)
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    try {
+                        const content = event.target.result;
+                        const data = JSON.parse(content);
+                        
+                        // --- Auto-Detection Logic ---
+                        const isCowrie = data.hasOwnProperty(COWRIE_UNIQUE_FEATURE);
+                        const isCicids = data.hasOwnProperty(CICIDS_UNIQUE_FEATURE);
+                        
+                        let source = 'Invalid/Ambiguous';
+                        if (isCowrie && !isCicids) {
+                            source = 'Cowrie (Log Session)';
+                        } else if (isCicids && !isCowrie) {
+                            source = 'CICIDS (Network Flow)';
+                        }
+                        sourceDetected.textContent = `Detected Source: ${source}`;
+                        
+                    } catch (e) {
+                        sourceDetected.textContent = 'Detected Source: Invalid JSON File';
+                    }
+                };
+                // Read a small blob for quick checking (assuming small input files)
+                reader.readAsText(file.slice(0, 1024)); 
+            });
+        });
+
+        async function predict() {
+            const inputFileElement = document.getElementById('inputFile');
+            const outputElement = document.getElementById('output');
+            const file = inputFileElement.files[0];
+
+            if (!file) {
+                outputElement.innerHTML = `<p class="assessment-main attack">ERROR: No File Selected</p>`;
+                return;
+            }
+
+            outputElement.innerHTML = "<p style='text-align:center;'>Running Fusion Model...</p>";
+
+            // Use FormData to send the file to the Flask backend
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const response = await fetch('/predict_threat', {
+                    method: 'POST',
+                    body: formData // Send the file data
+                });
+
+                const result = await response.json();
+
+                if (response.status !== 200) {
+                    outputElement.innerHTML = `<p class="assessment-main attack">API ERROR</p><p style="text-align:center;">${result.error || 'Check server connection.'}</p>`;
+                    return;
+                }
+
+                const assessmentClass = result.final_assessment === 'ATTACK' ? 'attack' : 'benign';
+                const sourceDetected = result.source_type.toUpperCase();
+                
+                outputElement.innerHTML = `
+                    <div class="assessment-main ${assessmentClass}">
+                        ${result.final_assessment}
+                    </div>
+                    <p style="text-align:center; margin-bottom: 20px;">
+                        Data Processed by: <strong>${sourceDetected} Model</strong>
+                    </p>
+                    <div class="metrics-secondary">
+                        <div class="metric-item">
+                            <span class="tpi-label">Prioritization Index (TPI)</span><strong>${result.tpi_score} / 100</strong>
+                        </div>
+                        <div class="metric-item">
+                            Fusion Probability (P(Attack))<strong>${result.fused_probability}</strong>
+                        </div>
+                        <div class="metric-item">
+                            Base Model Score<strong>${result.base_probability}</strong>
+                        </div>
+                    </div>
+                `;
+
+            } catch (e) {
+                outputElement.innerHTML = `<p class="assessment-main attack">NETWORK ERROR</p><p style="text-align:center;">Could not connect to Flask server.</p>`;
+            }
+        }
+    </script>
+</body>
+</html>
